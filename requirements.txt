@@ -1,0 +1,8 @@
+asyncpg==0.28.0
+fastapi==0.108.1
+httpx==0.29.3
+pydantic==2.10.12
+python-dotenv==1.0.0
+redis==5.3.7
+uvicorn[standard]==0.24.0
+websockets==11.0.3

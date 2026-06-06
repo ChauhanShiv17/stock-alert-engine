@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stock Alert Engine</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, system-ui, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; padding: 24px; background: radial-gradient(circle at top, #1e293b 0%, #0f172a 58%); }
+    .layout { display: grid; gap: 24px; grid-template-columns: minmax(300px, 420px) 1fr; }
+    .panel { background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(148, 163, 184, 0.16); border-radius: 18px; padding: 24px; box-shadow: 0 20px 80px rgba(15, 23, 42, 0.35); }
+    h1, h2 { margin: 0 0 16px; color: #f8fafc; }
+    label { display: block; margin: 16px 0 8px; font-size: 0.95rem; color: #cbd5e1; }
+    input, select, button { width: 100%; border-radius: 14px; border: 1px solid rgba(148, 163, 184, 0.24); background: rgba(15, 23, 42, 0.9); color: #e2e8f0; padding: 12px 14px; font-size: 1rem; }
+    button { cursor: pointer; background: linear-gradient(135deg, #10b981 0%, #3b82f6 100%); border: none; color: white; font-weight: 700; margin-top: 16px; }
+    button:hover { opacity: 0.95; }
+    .status { display: inline-flex; align-items: center; gap: 10px; font-size: 0.95rem; margin-top: 8px; }
+    .dot { width: 12px; height: 12px; border-radius: 999px; display: inline-block; }
+    .rules, .alerts { margin-top: 24px; }
+    .card { border: 1px solid rgba(148, 163, 184, 0.12); border-radius: 16px; padding: 16px; margin-bottom: 14px; background: rgba(255,255,255,0.03); }
+    .card strong { display: block; margin-bottom: 8px; font-size: 1.05rem; }
+    .badge { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; font-size: 0.82rem; background: rgba(148, 163, 184, 0.12); color: #cbd5e1; }
+    .alert-card { border-left-width: 4px; }
+    .price_above { border-left-color: #22c55e; }
+    .price_below { border-left-color: #ef4444; }
+    .volume_spike { border-left-color: #f97316; }
+    .alert-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; color: #cbd5e1; }
+    .flex-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .muted { color: #94a3b8; font-size: 0.9rem; }
+    .delete-button { background: rgba(239, 68, 68, 0.12); color: #f8fafc; border: 1px solid rgba(239, 68, 68, 0.24); width: auto; padding: 10px 14px; margin-top: 12px; }
+    @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <section class="panel">
+      <div class="flex-row">
+        <div>
+          <h1>Stock Alert Engine</h1>
+          <p class="muted">Define rule triggers and stream live alerts from market ticks.</p>
+        </div>
+      </div>
+      <div class="status">
+        <span class="dot" id="connection-dot" style="background:#f87171"></span>
+        <span id="connection-status">Disconnected</span>
+      </div>
+
+      <form id="rule-form">
+        <label for="symbol">Symbol</label>
+        <input id="symbol" name="symbol" placeholder="AAPL" required />
+
+        <label for="condition">Condition</label>
+        <select id="condition" name="condition" required>
+          <option value="price_above">Price Above</option>
+          <option value="price_below">Price Below</option>
+          <option value="volume_spike">Volume Spike</option>
+        </select>
+
+        <label for="threshold">Threshold</label>
+        <input id="threshold" name="threshold" type="number" step="any" placeholder="Enter a number" required />
+        <button type="submit">Add Rule</button>
+      </form>
+
+      <div class="rules">
+        <h2>Active Rules</h2>
+        <div id="rule-list"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="flex-row">
+        <h2>Live Alert Feed</h2>
+      </div>
+      <div id="alert-feed"></div>
+    </section>
+  </div>
+
+  <script>
+    const ruleList = document.getElementById('rule-list');
+    const alertFeed = document.getElementById('alert-feed');
+    const connectionDot = document.getElementById('connection-dot');
+    const connectionStatus = document.getElementById('connection-status');
+    const ruleForm = document.getElementById('rule-form');
+
+    async function fetchRules() {
+      const response = await fetch('/rules');
+      const rules = await response.json();
+      ruleList.innerHTML = rules.map(renderRule).join('');
+      document.querySelectorAll('.delete-rule').forEach(button => {
+        button.addEventListener('click', async () => {
+          const id = button.dataset.id;
+          await fetch(`/rules/${id}`, { method: 'DELETE' });
+          await fetchRules();
+        });
+      });
+    }
+
+    function renderRule(rule) {
+      return `
+        <div class="card">
+          <strong>${rule.symbol}</strong>
+          <div class="badge">${rule.condition.replace('_', ' ')}</div>
+          <div class="alert-meta">
+            <span>Threshold: ${rule.threshold}</span>
+            <button class="delete-button delete-rule" data-id="${rule.id}">Delete</button>
+          </div>
+        </div>
+      `;
+    }
+
+    async function addAlertCard(alert) {
+      const card = document.createElement('div');
+      card.className = `card alert-card ${alert.condition}`;
+      card.innerHTML = `
+        <strong>${alert.symbol}</strong>
+        <div class="badge">${alert.condition.replace('_', ' ')}</div>
+        <div class="alert-meta">
+          <span>Threshold: ${alert.threshold}</span>
+          <span>Price: ${alert.price}</span>
+          <span>Time: ${new Date(alert.fired_at).toLocaleTimeString()}</span>
+        </div>
+      `;
+      alertFeed.prepend(card);
+      if (alertFeed.children.length > 50) {
+        alertFeed.removeChild(alertFeed.lastChild);
+      }
+    }
+
+    async function connectWebSocket() {
+      const socket = new WebSocket(`ws://${window.location.host}/ws/alerts`);
+      socket.addEventListener('open', () => {
+        connectionDot.style.background = '#22c55e';
+        connectionStatus.textContent = 'Connected';
+      });
+      socket.addEventListener('close', () => {
+        connectionDot.style.background = '#ef4444';
+        connectionStatus.textContent = 'Disconnected';
+        setTimeout(connectWebSocket, 2000);
+      });
+      socket.addEventListener('message', event => {
+        try {
+          const alert = JSON.parse(event.data);
+          addAlertCard(alert);
+        } catch (error) {
+          console.error('Invalid WS alert data', error);
+        }
+      });
+    }
+
+    ruleForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      const formData = new FormData(ruleForm);
+      const payload = {
+        symbol: formData.get('symbol').toString().trim().toUpperCase(),
+        condition: formData.get('condition'),
+        threshold: Number(formData.get('threshold')),
+      };
+      await fetch('/rules', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      ruleForm.reset();
+      await fetchRules();
+    });
+
+    fetchRules();
+    connectWebSocket();
+  </script>
+</body>
+</html>
